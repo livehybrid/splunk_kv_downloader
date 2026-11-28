@@ -24,65 +24,50 @@ concurrency:
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
+  # The Splunk versions CI tests come from one file in
+  # livehybrid/deploy-splunk-app-action (splunk-versions.json).
+  splunk-versions:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.v.outputs.matrix }}
+    steps:
+      - id: v
+        uses: livehybrid/deploy-splunk-app-action/splunk-versions@v1
+
   package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      # Branch builds carry the repo's own version (default/app.conf), tags the tag's.
+      - name: Repo version
+        id: repo
+        shell: bash
+        run: |
+          echo "version=$(python3 -c "import configparser as c;p=c.ConfigParser(interpolation=None);p.read('default/app.conf');print(p['launcher']['version'])")" >> "$GITHUB_OUTPUT"
+      - name: Determine version
+        id: version
+        uses: livehybrid/deploy-splunk-app-action/app-version@v1
+        with:
+          branch-version: ${{ steps.repo.outputs.version }}
       # Classic (non-UCC) app: the repo root IS the app content, so assemble it
-      # under a kv_downloader/ dir and tar it into dist/ (the artifact the shared
-      # appinspect / publish reusables consume).
-      - name: Assemble + package app
+      # under a kv_downloader/ dir (the tarball the shared appinspect / publish
+      # reusables consume).
+      - name: Assemble app
         shell: bash
         run: |
-          rm -rf stage dist && mkdir -p stage/kv_downloader dist
+          rm -r -f stage dist && mkdir -p stage/kv_downloader
           cp -r bin default lib app.manifest README.md stage/kv_downloader/
-          # Stamp <version>+<short sha> (and a build derived from the numeric part,
-          # which must change every release) into the staged copy. The version is
-          # the tag's, or the repo's on branch builds.
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"
-          else V=$(python3 -c "import configparser as c;p=c.ConfigParser(interpolation=None);p.read('default/app.conf');print(p['launcher']['version'])"); fi
-          V="${V}+$(git rev-parse --short HEAD)"
-          IFS=. read -r MAJ MIN PAT <<< "${V%%[-+]*}"
-          if (( 10#$MIN > 99 || 10#${PAT:-0} > 99 )); then echo "::error::version $V does not fit the build scheme"; exit 1; fi
-          BUILD=$(( 10#$MAJ * 10000 + 10#$MIN * 100 + 10#${PAT:-0} ))
-          python3 - "$V" "$BUILD" <<'PY'
-          import json, re, sys
-          v, build = sys.argv[1], sys.argv[2]
-          p = 'stage/kv_downloader/default/app.conf'; s = open(p).read()
-          s = re.sub(r'(?m)^version = .*$', 'version = ' + v, s)
-          s = re.sub(r'(?m)^\[install\]\n(build = .*\n)?', '', s).rstrip('\n') + '\n\n[install]\nbuild = ' + build + '\n'
-          open(p, 'w').write(s)
-          p = 'stage/kv_downloader/app.manifest'; m = json.load(open(p))
-          m['info']['id']['version'] = v; json.dump(m, open(p, 'w'), indent=2)
-          PY
-          tar -C stage -czf "dist/kv_downloader-$V.tar.gz" kv_downloader
-      - name: Verify package metadata
-        # Read back from the tarball. The expected version comes from the ref (or
-        # the repo's app.conf) and git, independently of the stamp step.
-        shell: bash
-        run: |
-          export SHORT_SHA=$(git rev-parse --short HEAD)
-          python3 - <<'PY'
-          import configparser, glob, json, os, tarfile
-          t, = glob.glob('dist/*.tar.gz'); tf = tarfile.open(t)
-          c = configparser.ConfigParser(interpolation=None)
-          c.read_string(tf.extractfile('kv_downloader/default/app.conf').read().decode())
-          m = json.load(tf.extractfile('kv_downloader/app.manifest'))
-          got = (c['launcher']['version'], c['id']['version'], c['install']['build'], m['info']['id']['version'])
-          ref = os.environ.get('GITHUB_REF', '')
-          if ref.startswith('refs/tags/v'):
-              base = ref[len('refs/tags/v'):]
-          else:
-              r = configparser.ConfigParser(interpolation=None); r.read('default/app.conf')
-              base = r['launcher']['version']
-          v = base + '+' + os.environ['SHORT_SHA']
-          maj, mn, pat = (v.split('+')[0].split('-')[0].split('.') + ['0'])[:3]
-          want = (v, v, str(int(maj) * 10000 + int(mn) * 100 + int(pat)), v)
-          print(t, got)
-          assert got == want, '%s != %s' % (got, want)
-          assert t.endswith('-' + v + '.tar.gz'), t
-          PY
-      - uses: actions/upload-artifact@v4
+      - name: Package
+        # Stamps <version>+<short sha> and the build derived from the numeric
+        # part (it must change every release), writes the tarball and verifies
+        # it against a version recomputed from the ref and git.
+        uses: livehybrid/deploy-splunk-app-action/app-package@v1
+        with:
+          app-dir: stage/kv_downloader
+          version-with-hash: ${{ steps.version.outputs.VERSION_WITH_HASH }}
+          build: ${{ steps.version.outputs.BUILD }}
+          branch-version: ${{ steps.repo.outputs.version }}
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/*
@@ -90,7 +75,7 @@ jobs:
   appinspect:
     name: quality-appinspect
     needs: package
-    uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-cli.yml@main
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-cli.yml@v1
     with:
       tags: "cloud,future,private_victoria"
     secrets:
@@ -106,8 +91,8 @@ jobs:
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
@@ -135,7 +120,7 @@ jobs:
           excluded_tags: offensive
       - name: Upload report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AppInspect_response.html
           path: AppInspect_response.html
@@ -143,40 +128,32 @@ jobs:
 
   integration-test:
     name: integration-test (splunk-docker)
-    needs: package
+    needs: [package, splunk-versions]
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # 10.0 is the oldest Splunk this add-on is tested on; 10.6.0 is current
-        # (Postgres-backed KV store, Python 3.13 alongside 3.9).
-        splunk: ["10.0", "10.6.0"]
+        splunk: ${{ fromJSON(needs.splunk-versions.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
-      # Splunk refuses searches below 5 GB free in its dispatch dir; a Splunk
-      # image or two left ubuntu-24.04 at ~13 GB (TA-aws-health, 26 Nov 2026).
-      # Drop preinstalled toolchains no job here uses.
+      - uses: actions/checkout@v7
       - name: Free runner disk
-        run: |
-          df -h / | tail -1
-          sudo rm -r -f /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
-          df -h / | tail -1
-      - uses: actions/setup-python@v5
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/free-disk@v1
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - run: pip install pytest
       - name: Assemble app into stage/
         shell: bash
         run: |
-          rm -rf stage && mkdir -p stage/kv_downloader
+          rm -r -f stage && mkdir -p stage/kv_downloader
           cp -r bin default lib app.manifest README.md stage/kv_downloader/
-          chmod -R 777 stage/kv_downloader
       - name: Start Splunk (wait for health)
-        working-directory: docker
-        env:
-          SPLUNK_IMAGE_TAG: ${{ matrix.splunk }}
-        run: docker compose up -d --wait --wait-timeout 360
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/start@v1
+        with:
+          version: ${{ matrix.splunk }}
+          app-dir: stage/kv_downloader
+          app-dir-mode: "777"
       - name: Run integration suite
         env:
           SPLUNK_MGMT_URL: https://127.0.0.1:8089
@@ -184,17 +161,21 @@ jobs:
           SPLUNK_PASSWORD: Changeme1!
           SPLUNK_CONTAINER: kv_downloader_splunk
         run: pytest tests/ -v -ra
-      - name: Diagnostics on failure
+      - name: Handler diagnostics on failure
+        # The handler logs through splunkd, so search _internal for it.
         if: failure()
-        working-directory: docker
         run: |
           docker exec kv_downloader_splunk /opt/splunk/bin/splunk search \
             'search index=_internal (source=*kvbackup* OR source=*kv_downloader* OR component=PersistentScript OR component=HttpListener) earliest=-15m | head 25 | table _time component _raw' \
             -auth admin:Changeme1! 2>&1 | head -40 || true
+      - name: Splunk logs on failure
+        if: failure()
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/logs@v1
+        with:
+          container: kv_downloader_splunk
       - name: Tear down
         if: always()
-        working-directory: docker
-        run: docker compose down -v || true
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/teardown@v1
 
   publish-gh:
     permissions:
@@ -202,4 +183,4 @@ jobs:
     needs:
       - appinspect
       - integration-test
-    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish.yml@main
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish.yml@v1

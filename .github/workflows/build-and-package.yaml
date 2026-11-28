@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.v.outputs.matrix }}
+      runners: ${{ steps.v.outputs.runners }}
     steps:
       - id: v
         uses: livehybrid/deploy-splunk-app-action/splunk-versions@v1
@@ -130,11 +131,10 @@ jobs:
     name: integration-test (splunk-docker)
     needs: [package, splunk-versions]
     if: github.actor != 'dependabot[bot]'
-    # Splunk 10.4 still runs the KV store on MongoDB, and its mongod refuses to
-    # start on Linux 6.19+ (SERVER-121912). ubuntu-24.04 and ubuntu-latest now
-    # run kernel 7.0, ubuntu-22.04 runs 6.8, so the 10.4 leg runs there. 10.6
-    # uses the Postgres KV store.
-    runs-on: ${{ matrix.splunk == '10.4' && 'ubuntu-22.04' || 'ubuntu-latest' }}
+    # The runner each Splunk version needs comes from splunk-versions.json:
+    # Splunk 10.4's MongoDB KV store refuses Linux 6.19+ (SERVER-121912), so
+    # its leg runs on ubuntu-22.04 (kernel 6.8).
+    runs-on: ${{ fromJSON(needs.splunk-versions.outputs.runners)[matrix.splunk] }}
     strategy:
       fail-fast: false
       matrix:
@@ -158,6 +158,8 @@ jobs:
           version: ${{ matrix.splunk }}
           app-dir: stage/kv_downloader
           app-dir-mode: "777"
+          # The app is a KV store downloader: no KV store, no test.
+          kvstore: require
       - name: Run integration suite
         env:
           SPLUNK_MGMT_URL: https://127.0.0.1:8089

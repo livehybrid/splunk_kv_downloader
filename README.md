@@ -6,9 +6,9 @@ This Splunk app provides a REST endpoint for creating and downloading KVStore ba
 
 | Attribute | Value |
 |-----------|-------|
-| **Python runtime** | 3.13 on Splunk 10.2 and later, 3.9 on Splunk 10.1 and earlier |
-| **Expected compatible** | Splunk Enterprise and Cloud 9.3+ and 10.x |
-| **Tested in CI** | On Splunk 10.0 (MongoDB KV store) and 10.6 (Postgres-backed KV store): seeds real collections (awkward values, 50,123 rows, empty), downloads them through the handler and compares every row and field; RBAC refusals. AppInspect CLI `cloud`, `future`, `private_victoria` and the hosted AppInspect API on every push |
+| **Python runtime** | 3.13 |
+| **Supported** | Splunk Enterprise and Cloud 10.4 and later |
+| **Tested in CI** | On Splunk 10.4 and the newest 10.6 (Postgres-backed KV store): seeds real collections (awkward values, 50,123 rows, empty), downloads them through the handler and compares every row and field; RBAC refusals. AppInspect CLI `cloud`, `future`, `private_victoria` and the hosted AppInspect API on every push |
 | **Deployment roles** | Standalone, Distributed, Search Head Clustering |
 
 The persistent REST handler uses only the Splunk-provided `splunklib` and
@@ -18,11 +18,10 @@ stanza in `commands.conf` pointed at the REST handler script, was never
 exported, and failed with "External search command exited unexpectedly"
 wherever it was visible, so it was removed in 1.0.3.
 
-Splunk 10.2 and later ship Python 3.9 and 3.13 side by side; the handler sets
-`python.required = 3.13`, so it runs on 3.13 there. Splunk 10.1 and earlier
-ignore `python.required` and run them on 3.9 (`python.version = python3`), so
-the code stays 3.9-compatible. CI runs the integration tests on Splunk 10.0
-(Python 3.9) and 10.6 (Python 3.13) to hold both.
+The handler sets `python.required = 3.13`, which every supported Splunk
+honours, so it runs on Python 3.13. New releases support Splunk 10.4 and later.
+For an older Splunk, use the last release that supported it (1.0.3 was tested
+on 10.0 and 10.6).
 
 ## Endpoint
 

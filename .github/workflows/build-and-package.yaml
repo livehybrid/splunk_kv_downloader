@@ -130,7 +130,11 @@ jobs:
     name: integration-test (splunk-docker)
     needs: [package, splunk-versions]
     if: github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    # Splunk 10.4 still runs the KV store on MongoDB, and its mongod refuses to
+    # start on Linux 6.19+ (SERVER-121912). ubuntu-24.04 and ubuntu-latest now
+    # run kernel 7.0, ubuntu-22.04 runs 6.8, so the 10.4 leg runs there. 10.6
+    # uses the Postgres KV store.
+    runs-on: ${{ matrix.splunk == '10.4' && 'ubuntu-22.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:

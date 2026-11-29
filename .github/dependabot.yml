@@ -1,15 +1,10 @@
 version: 2
 updates:
-  # Libraries the build vendors into lib/ (requirements.txt at the repo root).
+  # requirements.txt (the libraries the build vendors into lib/) and, found
+  # from the same root entry, tests/requirements.txt. A second entry for /tests
+  # only duplicated every tests PR.
   - package-ecosystem: "pip"
     directory: "/"
-    target-branch: "main"
-    schedule:
-      interval: "weekly"
-    labels: ["dependencies"]
-  # The integration suite's own tooling.
-  - package-ecosystem: "pip"
-    directory: "/tests"
     target-branch: "main"
     schedule:
       interval: "weekly"

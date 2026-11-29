@@ -50,14 +50,21 @@ jobs:
         uses: livehybrid/deploy-splunk-app-action/app-version@v1
         with:
           branch-version: ${{ steps.repo.outputs.version }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
       # Classic (non-UCC) app: the repo root IS the app content, so assemble it
       # under a kv_downloader/ dir (the tarball the shared appinspect / publish
-      # reusables consume).
+      # reusables consume). lib/ is built, not committed: pip installs the pins
+      # in requirements.txt (dependabot keeps them current) for Python 3.13, and
+      # app-package's vendored-library check vets the result.
       - name: Assemble app
         shell: bash
         run: |
           rm -r -f stage dist && mkdir -p stage/kv_downloader
-          cp -r bin default lib app.manifest README.md stage/kv_downloader/
+          cp -r bin default app.manifest README.md stage/kv_downloader/
+          python -m pip install --disable-pip-version-check --no-compile --only-binary=:all: \
+            --target stage/kv_downloader/lib -r requirements.txt
       - name: Package
         # Stamps <version>+<short sha> and the build derived from the numeric
         # part (it must change every release), writes the tarball and verifies
@@ -147,11 +154,18 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pytest
-      - name: Assemble app into stage/
+      # Test the package the package job built (and AppInspect vetted), with
+      # the libraries it vendored, not a second assembly of the repo.
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Unpack the package into stage/
         shell: bash
         run: |
-          rm -r -f stage && mkdir -p stage/kv_downloader
-          cp -r bin default lib app.manifest README.md stage/kv_downloader/
+          rm -r -f stage && mkdir -p stage
+          tar -xzf dist/*.tar.gz -C stage
+          test -d stage/kv_downloader/lib/splunklib
       - name: Start Splunk (wait for health)
         uses: livehybrid/deploy-splunk-app-action/splunk-docker/start@v1
         with:

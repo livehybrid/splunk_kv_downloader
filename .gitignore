@@ -2,3 +2,5 @@ stage/
 dist/
 output/
 **/__pycache__/
+# Built from requirements.txt (see the package job), never committed.
+/lib/

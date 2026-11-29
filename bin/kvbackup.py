@@ -21,9 +21,25 @@ import uuid
 from splunk.clilib.bundle_paths import make_splunkhome_path
 from splunk.persistconn.application import PersistentServerConnectionApplication
 import splunk.Intersplunk as si
+import splunklib
 from splunklib import client as client
 
 BACKUP_BUSY_RETRY_SECONDS = 2
+
+
+def splunklib_origin():
+    """Where the imported splunklib came from, and the splunk-sdk version
+    whose metadata sits beside it (splunk-sdk 3 has no __version__). The
+    build vendors splunk-sdk into lib/ from requirements.txt; this is how a
+    test sees that the handler runs on that copy and not on another one."""
+    pkg_dir = os.path.dirname(os.path.abspath(splunklib.__file__))
+    parent = os.path.dirname(pkg_dir)
+    try:
+        found = [name[len('splunk_sdk-'):-len('.dist-info')] for name in os.listdir(parent)
+                 if name.startswith('splunk_sdk-') and name.endswith('.dist-info')]
+    except OSError:
+        found = []
+    return pkg_dir, found[0] if len(found) == 1 else 'unknown'
 
 
 def _safe_name_part(value, limit=60):
@@ -75,6 +91,7 @@ class KVBackup(PersistentServerConnectionApplication):
         logger.addHandler(file_handler)
         self.logger = logger
         self.logger.setLevel(logging.DEBUG)
+        self.logger.info("splunklib from %s (splunk-sdk %s)", *splunklib_origin())
 
         PersistentServerConnectionApplication.__init__(self)
 
@@ -274,7 +291,10 @@ class KVBackup(PersistentServerConnectionApplication):
             self.logger.info("Handling WS request 2")
             # Parse the arguments
             args = self.parse_in_string(in_string)
-            self.logger.error(args)
+            # Never log the request itself: it carries the caller's session
+            # key (session.authtoken) and their Authorization header.
+            self.logger.info("%s %s for %s", args.get('method'), args.get('rest_path'),
+                             (args.get('session') or {}).get('user'))
             # return {
             #     'payload': args,
             #     'status': 200

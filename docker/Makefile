@@ -1,5 +1,10 @@
 # Local docker loop for the kv_downloader integration suite.
-.PHONY: up test down
+.PHONY: stage up test down
+# Assemble the app as CI does, vendoring lib/ from requirements.txt (needs python3.13).
+stage:
+	cd .. && rm -r -f stage && mkdir -p stage/kv_downloader && \
+	  cp -r bin default app.manifest README.md stage/kv_downloader/ && \
+	  python3.13 -m pip install --no-compile --only-binary=:all: --target stage/kv_downloader/lib -r requirements.txt
 up:
 	docker compose up -d --wait --wait-timeout 360
 test:

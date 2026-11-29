@@ -1,0 +1,5 @@
+# Libraries the build vendors into lib/ (pip install --target, Python 3.13).
+# lib/ is not committed: dependabot keeps these pins current and the shared
+# vendored-library check in app-package vets what the build installed.
+# splunk-sdk 3 has no runtime dependencies (2.x pulled in deprecation and packaging).
+splunk-sdk==3.0.1

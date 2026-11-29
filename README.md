@@ -11,9 +11,11 @@ This Splunk app provides a REST endpoint for creating and downloading KVStore ba
 | **Tested in CI** | On Splunk 10.4 and the newest 10.6 (Postgres-backed KV store): seeds real collections (awkward values, 50,123 rows, empty), downloads them through the handler and compares every row and field; RBAC refusals. AppInspect CLI `cloud`, `future`, `private_victoria` and the hosted AppInspect API on every push |
 | **Deployment roles** | Standalone, Distributed, Search Head Clustering |
 
-The persistent REST handler uses only the Splunk-provided `splunklib` and
-`http.client` (the unused `requests`/`urllib3` imports were removed), so
-nothing extra is vendored. There is no search command: the old `kvbackup`
+The persistent REST handler uses `splunklib` (splunk-sdk) and `http.client`.
+splunk-sdk is vendored into `lib/` at build time from the pins in
+`requirements.txt` (splunk-sdk 3 needs nothing else); `lib/` is not
+committed, and dependabot keeps the pins current. To run the app from a
+checkout, `make -C docker stage` builds `stage/kv_downloader` the same way. There is no search command: the old `kvbackup`
 stanza in `commands.conf` pointed at the REST handler script, was never
 exported, and failed with "External search command exited unexpectedly"
 wherever it was visible, so it was removed in 1.0.3.

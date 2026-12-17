@@ -104,7 +104,7 @@ jobs:
         with:
           name: dist
           path: dist/
-      - uses: 1password/install-cli-action@v2
+      - uses: 1password/install-cli-action@v4
       - name: Load splunk.com credentials from 1Password
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}

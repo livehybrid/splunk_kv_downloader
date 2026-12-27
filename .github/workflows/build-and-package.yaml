@@ -103,6 +103,10 @@ jobs:
         uses: livehybrid/deploy-splunk-app-action/app-package@v1
         with:
           app-dir: stage/kv_downloader
+          # Every REST handler must pin python.required = 3.13 and python.version
+          # = python3 (Splunk 10.4 and 10.6 still run a script without it on 3.9,
+          # where the vendored splunk-sdk 3 does not import).
+          require-python: "3.13"
           version-with-hash: ${{ steps.version.outputs.VERSION_WITH_HASH }}
           build: ${{ steps.version.outputs.BUILD }}
           branch-version: ${{ steps.repo.outputs.version }}
@@ -195,11 +199,20 @@ jobs:
           name: dist
           path: dist/
       - name: Unpack the package into stage/
+        id: unpack
         shell: bash
         run: |
+          set -euo pipefail
+          tarballs=(dist/kv_downloader-*.tar.gz)
+          [ "${#tarballs[@]}" = 1 ] || { echo "::error::expected one dist tarball, found ${#tarballs[@]}"; exit 1; }
           rm -r -f stage && mkdir -p stage
-          tar -xzf dist/*.tar.gz -C stage
+          tar -xzf "${tarballs[0]}" -C stage
           test -d stage/kv_downloader/lib/splunklib
+          # The version the package declares, read from the tarball itself with tar.
+          v=$(tar -xzOf "${tarballs[0]}" kv_downloader/default/app.conf | sed -n 's/^version *= *//p' | head -n 1)
+          [ -n "$v" ] || { echo "::error::no version in the tarball's app.conf"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "::notice::Testing ${tarballs[0]} (app.conf version $v)"
       - name: Start Splunk (wait for health)
         uses: livehybrid/deploy-splunk-app-action/splunk-docker/start@v1
         with:
@@ -214,6 +227,9 @@ jobs:
           SPLUNK_USER: admin
           SPLUNK_PASSWORD: Changeme1!
           SPLUNK_CONTAINER: kv_downloader_splunk
+          # The version the shipped tarball declares; test_installed_version.py
+          # checks the running app reports the same string.
+          EXPECT_APP_VERSION: ${{ steps.unpack.outputs.version }}
         run: pytest tests/ --ignore=tests/unit -v -ra
       - name: Handler diagnostics on failure
         # The handler logs through splunkd, so search _internal for it.

@@ -250,14 +250,14 @@ def test_handle_never_writes_the_session_key_or_auth_header_to_the_log(
     assert secret_header not in text and "c2VjcmV0OnBhc3N3b3Jk" not in text
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Real fault: bin/kvbackup.py handle() logs 'Handling WS request' at ERROR on every "
-    "request, successful or not. The log is indexed into _internal, so every download "
-    "raises an ERROR event and drowns real errors."))
-def test_a_successful_request_logs_no_error(kvb, handler, backup_dir, connect, caplog):
+def test_a_successful_request_logs_nothing_at_warning_or_above(kvb, handler, backup_dir, connect, caplog):
     connect(FakeService(backup_dir))
     with caplog.at_level(logging.DEBUG, logger="kvbackup-under-test"):
         out = handler.handle(raw("GET"))
     assert out["status"] == 200
-    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
-    assert errors == [], errors
+    # Positive control: the handler logged this request, so an empty result below means
+    # "nothing noisy", not "nothing captured". The line that used to be ERROR is still there.
+    assert any(r.getMessage() == "Handling WS request" for r in caplog.records), "caplog saw nothing"
+    # The log is indexed into _internal: a normal download must not raise ERROR or WARNING events.
+    noisy = [(r.levelname, r.getMessage()) for r in caplog.records if r.levelno >= logging.WARNING]
+    assert noisy == [], noisy

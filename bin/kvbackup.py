@@ -284,7 +284,9 @@ class KVBackup(PersistentServerConnectionApplication):
 
     def handle(self, in_bytes):
         in_string = in_bytes.decode('utf-8')
-        self.logger.error("Handling WS request")
+        # DEBUG, not ERROR: this fires on every request, and the log is indexed into
+        # _internal. The per-request INFO line below says who called what.
+        self.logger.debug("Handling WS request")
         # self.logger.exception(in_bytes)
         try:
 

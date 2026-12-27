@@ -61,8 +61,9 @@ def test_the_persistent_handler_runs_on_python_3_13(splunk):
     # /proc rather than ps: the image may not ship procps.
     rc, out, err = docker_exec("sh", "-c", "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null; echo; done")
     assert rc == 0, f"cannot read the process table: {err[:300]}"
-    ours = [ln for ln in out.splitlines() if f"/etc/apps/{APP}/bin/kvbackup.py" in ln]
+    procs = [" ".join(ln.split()) for ln in out.splitlines() if ln.strip()]
+    ours = [ln for ln in procs if "kvbackup.py" in ln]
     # Positive control: the handler process was found, so the check below looked at something.
-    assert ours, f"no running process for {APP}/bin/kvbackup.py in:\n{out[-1500:]}"
+    assert ours, f"no running process for {APP}/bin/kvbackup.py in:\n" + "\n".join(p[:300] for p in procs[:60])
     wrong = [ln for ln in ours if "python3.13" not in ln.split(" ")[0]]
     assert not wrong, f"the handler is not running on python3.13: {wrong}"

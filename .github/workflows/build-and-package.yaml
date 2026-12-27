@@ -103,13 +103,14 @@ jobs:
         uses: livehybrid/deploy-splunk-app-action/app-package@v1
         with:
           app-dir: stage/kv_downloader
-          # Every REST handler must pin python.required = 3.13 and python.version
-          # = python3 (Splunk 10.4 and 10.6 still run a script without it on 3.9,
-          # where the vendored splunk-sdk 3 does not import).
-          require-python: "3.13"
           version-with-hash: ${{ steps.version.outputs.VERSION_WITH_HASH }}
           build: ${{ steps.version.outputs.BUILD }}
           branch-version: ${{ steps.repo.outputs.version }}
+      - name: Handler pins Python 3.13
+        # Splunk 10.4 and 10.6 run a script without python.required on 3.9, where
+        # splunk-sdk 3 does not import. The shared require-python input skips
+        # persistent [script:] stanzas, so this app checks its own tarball.
+        run: python3 tests/ci/check_restmap_python.py dist/*.tar.gz 3.13
       - uses: actions/upload-artifact@v7
         with:
           name: dist
